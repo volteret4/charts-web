@@ -1,8 +1,8 @@
 // IndexedDB: lo que el servidor guarda en SQLite, aquí vive en el navegador.
 //   sources   un sello o artista añadido (key = «kind:slug»)
 //   releases  qué discos tiene cada uno, con su tipo y año
-//   albums    Last.fm, vídeos y enlaces propios; se comparten entre sellos y artistas
-//   artists   caché de Last.fm por artista
+//   albums    datos de MusicBrainz/ListenBrainz (campo «lastfm», por compatibilidad), vídeos y enlaces propios; se comparten entre sellos y artistas
+//   artists   caché de MusicBrainz/ListenBrainz/Wikipedia por artista
 //   kv        grupos de la barra lateral
 const DB_NAME = 'charts-web';
 let _db = null;

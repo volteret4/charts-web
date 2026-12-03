@@ -9,22 +9,27 @@ const DAY = 86400000;
 const LASTFM_TTL = 14 * DAY;
 const NO_VIDEO_TTL = 14 * DAY;
 
-// ── Last.fm con caché ─────────────────────────────────────────────────────────
-async function fillArtist(name, force) {
+// ── Datos de discos y artistas (MusicBrainz + ListenBrainz + Wikipedia), con caché ─
+// Los campos se siguen llamando «lastfm»: así vale lo que ya hay guardado en IndexedDB.
+async function fillArtist(name, force, mbid) {
   const artist_key = core.norm(name);
-  if (!force && await store.get('artists', artist_key)) return;
-  const info = await net.lastfmArtist(name);
-  await store.put('artists', {artist_key, info, fetched_at: Date.now()});
+  const old = await store.get('artists', artist_key);
+  // v2 = MusicBrainz/ListenBrainz; lo guardado de Last.fm se rehace la primera vez
+  if (!force && old && old.v === 2) return;
+  const info = await net.artistInfo(name, mbid);
+  await store.put('artists', {artist_key, info, fetched_at: Date.now(), v: 2});
 }
 
-async function fillLastfm(key, artist, album, force) {
+async function fillLastfm(key, artist, album, force, full = false) {
   const row = await store.get('albums', key);
-  if (!net.hasLastfm() || (row && row.lastfm_at && !force)) return;
-  // «Various Artists — 2025» mezcla en Last.fm cualquier disco con ese título
-  const generic = core.isVarious(artist) && core.norm(album).split(' ').length < 2;
-  const info = generic ? {} : await net.lastfmAlbum(artist, album);
+  if (row && row.lastfm_at && !force && (!full || (row.lastfm || {}).full)) return;
+  const rels = await store.tx(['releases'], 'readonly', r => store.req(r.index('album').getAll(key)));
+  const rgid = (rels.find(r => r.mb_rgid) || {}).mb_rgid || null;
+  // «Various Artists — 2025»: sin MBID, la búsqueda por título daría cualquier disco
+  const generic = !rgid && core.isVarious(artist) && core.norm(album).split(' ').length < 2;
+  const info = generic ? {} : await net.albumInfo(artist, album, rgid, full);
   await store.update('albums', key, a => Object.assign(a, {lastfm: info, lastfm_at: Date.now(),
-    listeners: info.listeners ?? null, playcount: info.playcount ?? null, tags: info.tags || [], cover: info.image || null}));
+    listeners: info.listeners ?? null, playcount: info.playcount ?? null, tags: info.tags || [], cover: info.image || a.cover || null}));
   if (!core.isVarious(artist)) await fillArtist(artist, force);
 }
 
@@ -46,9 +51,9 @@ async function albumDetail(key, rtype, refresh, owner) {
   if (!row) return {error: 'No existe'};
   const errors = [];
   let yt_note = null;
-  try { await fillLastfm(key, row.artist, row.album, refresh); } catch (e) {
-    if (!(e instanceof net.LastfmError)) throw e;
-    errors.push(`Last.fm: ${e.message}`);
+  try { await fillLastfm(key, row.artist, row.album, refresh, true); } catch (e) {
+    if (!(e instanceof net.InfoError)) throw e;
+    errors.push(`MusicBrainz: ${e.message}`);
   }
   row = await store.get('albums', key);
   if (net.hasYoutube()) {
@@ -98,15 +103,14 @@ async function pendingSources() {
 }
 
 /** Lo que la cabecera de la discografía cuenta del artista. */
-async function artistPanel(name) {
-  if (!net.hasLastfm()) return {};
-  try { await fillArtist(name, true); } catch (e) {
-    if (e instanceof net.LastfmKeyError) throw e;
-    jobLog(`Last.fm: ${name}: ${e.message}`);
+async function artistPanel(name, mbid) {
+  try { await fillArtist(name, true, mbid); } catch (e) {
+    if (!(e instanceof net.InfoError)) throw e;
+    jobLog(`MusicBrainz: ${name}: ${e.message}`);
   }
   const a = (await store.get('artists', core.norm(name)))?.info || {};
   return {listeners: a.listeners, playcount: a.playcount, tags: a.tags || [], bio_summary: a.bio_summary, bio: a.bio,
-    lastfm_url: a.url, similar: (a.similar || []).map(s => s.name).filter(Boolean)};
+    lastfm_url: a.url, wiki_url: a.wiki_url, similar: (a.similar || []).map(s => s.name).filter(Boolean)};
 }
 
 async function runJob(row) {
@@ -139,7 +143,7 @@ async function runJob(row) {
   // El panel de artista va antes de escribir nada: una clave mala se avisa una sola vez
   let warning = null;
   if (kind === 'artist') {
-    try { Object.assign(infos, await artistPanel(name)); } catch (e) { warning = e.message; }
+    try { Object.assign(infos, await artistPanel(name, (infos.mb_url || '').match(/artist\/([0-9a-f-]{36})/)?.[1])); } catch (e) { warning = e.message; }
   }
 
   const items = [...merged];
@@ -157,12 +161,12 @@ async function runJob(row) {
     });
   });
 
-  // Last.fm: en paralelo; el ritmo lo marca el Throttle. Los vídeos se piden al pulsar.
-  if (net.hasLastfm() && !warning) {
+  // Datos de cada disco: en paralelo; el ritmo lo marca el Throttle. Los vídeos se piden al pulsar.
+  if (!warning) {
     const now = Date.now();
     const rows = await store.releasesOf(key);
     const pending = rows.filter(r => !r.lastfm_at || now - r.lastfm_at > LASTFM_TTL);
-    Object.assign(job, {phase: 'Last.fm', done: 0, total: pending.length});
+    Object.assign(job, {phase: 'Datos de discos', done: 0, total: pending.length});
     publish();
     let next = 0;
     const worker = async () => {
@@ -172,8 +176,7 @@ async function runJob(row) {
         try {
           await fillLastfm(r.album_key, r.artist, r.album, !!r.lastfm_at);
         } catch (e) {
-          if (e instanceof net.LastfmKeyError) warning = e.message;
-          else if (e instanceof net.LastfmError) jobLog(`Last.fm: ${r.artist} — ${r.album}: ${e.message}`);
+          if (e instanceof net.InfoError) jobLog(`MusicBrainz: ${r.artist} — ${r.album}: ${e.message}`);
           else throw e;
         }
         job.done++;

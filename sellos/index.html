@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src https://musicbrainz.org https://api.discogs.com https://ws.audioscrobbler.com https://www.googleapis.com https://cloud.umami.is https://api-gateway.umami.dev; frame-src https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://cloud.umami.is; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src https://musicbrainz.org https://api.discogs.com https://api.listenbrainz.org https://labs.api.listenbrainz.org https://www.wikidata.org https://es.wikipedia.org https://en.wikipedia.org https://www.googleapis.com https://cloud.umami.is https://api-gateway.umami.dev; frame-src https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="../shared/theme-palettes.css">
 <link rel="stylesheet" href="../shared/style.css">
 <title>Charts de sellos</title>
@@ -41,7 +41,7 @@
     <div id="toolbar" style="display:none">
       <span id="col-title"></span>
       <input id="search" type="text" placeholder="Buscar artista o álbum…" autocomplete="off">
-      <select id="tag-filter" title="Filtrar por etiqueta de Last.fm"><option value="">Todas las etiquetas</option></select>
+      <select id="tag-filter" title="Filtrar por etiqueta de MusicBrainz"><option value="">Todas las etiquetas</option></select>
       <select id="sort" title="Ordenar">
         <option value="listeners">Más oyentes</option>
         <option value="playcount">Más escuchas</option>
@@ -57,7 +57,6 @@
     <div id="placeholder">
       <span>🎵</span>
       Busca un sello en el panel izquierdo
-      <div id="key-hint" hidden>Para ver oyentes, portadas y biografías, <button id="key-hint-btn">añade tu API key de Last.fm</button>.</div>
     </div>
   </div>
   <div id="detail">

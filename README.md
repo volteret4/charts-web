@@ -1,6 +1,6 @@
 # Charts de sellos y artistas (versión web)
 
-Escribes el nombre de un sello o de un artista y ves todo lo que ha publicado, con información de Last.fm y vídeos de YouTube. Funciona solo en el navegador, sin servidor: lo que buscas se guarda en su IndexedDB.
+Escribes el nombre de un sello o de un artista y ves todo lo que ha publicado, con información de MusicBrainz, ListenBrainz y Wikipedia (oyentes, escuchas, etiquetas, canciones, textos y artistas similares, sin clave) y vídeos de YouTube. Funciona solo en el navegador, sin servidor: lo que buscas se guarda en su IndexedDB.
 
 Es la versión para GitHub Pages de dos servicios con servidor, `charts_sellos` y `charts_artistas`. Aquellos son más rápidos y buscan los vídeos por adelantado con `yt-dlp`.
 
@@ -8,14 +8,14 @@ Forma parte de [REPEAT-ONE](https://volteret4.github.io/repeat-one-web/). Para i
 
 ## Uso
 
-Pulsa ⚙ y añade tus claves. Se quedan en este navegador y solo se envían a la API de cada servicio.
+Pulsa ⚙ y añade tus claves (todas opcionales). Se quedan en este navegador y solo se envían a la API de cada servicio.
 
 | Clave | Para qué | Si no la pones |
 |---|---|---|
-| [API key de Last.fm](https://www.last.fm/api/account/create) | Oyentes, escuchas, etiquetas, portadas y biografías | Solo verás el catálogo, con las portadas de Cover Art Archive |
-| Usuario de Last.fm | Tus escuchas de cada disco | No salen |
 | [Token de Discogs](https://www.discogs.com/settings/developers) | Segunda fuente de catálogo | Solo se usa MusicBrainz |
 | [API key de YouTube](https://console.cloud.google.com/apis/library/youtube.googleapis.com) | Buscar vídeos al pulsar un disco | Pegas los enlaces a mano |
+
+Last.fm cerró su API gratuita en diciembre de 2026; desde entonces los datos de cada disco salen de MusicBrainz y ListenBrainz y no hace falta ninguna clave.
 
 La API key de YouTube conviene restringirla en Google Cloud a la API de YouTube Data y a la dirección de esta web.
 
@@ -45,7 +45,7 @@ node --test test/
 ```
 
 - `shared/core.js`: normalizar, clasificar, juntar catálogos y puntuar vídeos. Sin navegador ni red.
-- `shared/net.js`: clientes de MusicBrainz, Discogs, Last.fm y YouTube, con ritmo y reintentos.
+- `shared/net.js`: clientes de MusicBrainz, Discogs, ListenBrainz, Wikipedia y YouTube, con ritmo y reintentos.
 - `shared/store.js`: IndexedDB.
 - `shared/backend.js`: las rutas `/api/*` del servidor, dentro del navegador, y los trabajos.
 - `shared/app.js`: la interfaz. La misma de los servicios con servidor.

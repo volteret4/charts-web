@@ -1,7 +1,7 @@
 // Frontend de charts_sellos/charts_artistas. Lo que allí pregunta al servidor, aquí lo
 // responde backend.js en el propio navegador. Vale para sellos y para artistas.
 import {api, resumeJobs} from './backend.js';
-import {getSettings, installSettingsButton, openSettings} from './settings.js';
+import {installSettingsButton} from './settings.js';
 
 const KIND = document.documentElement.dataset.kind;
 const T = KIND === 'label'
@@ -89,7 +89,7 @@ function sourceItem(src, inGroup) {
   const state = {queued: ' · en cola', running: ' · actualizando', error: ' · ✗ error', partial: ' · ⚠ incompleto'}[src.status] || '';
   div.innerHTML = `<div class="col-main"><span class="col-name">${esc(src.name)}</span>`
     + `<span class="col-count" title="${esc(src.error || '')}">${esc(types + state)}</span></div>`
-    + `<button class="col-refresh" title="Actualizar catálogo, Last.fm y vídeos que falten">↻</button>`
+    + `<button class="col-refresh" title="Actualizar catálogo, datos de discos y vídeos que falten">↻</button>`
     + `<button class="col-menu" title="Grupos">⋯</button>`
     + `<button class="col-menu col-del" title="${esc(T.remove)}">✕</button>`;
   div.addEventListener('click', () => loadSource(src.key));
@@ -322,7 +322,7 @@ function renderDiscoInfo() {
     const totalL = ALL.reduce((n, a) => n + (a.listeners || 0), 0), totalP = ALL.reduce((n, a) => n + (a.playcount || 0), 0);
     if (totalP) meta.push(`${fmt(totalL)} oyentes y ${fmt(totalP)} escuchas sumando sus discos`);
   }
-  const links = [extLink(i.mb_url, 'MusicBrainz'), extLink(i.discogs_url, 'Discogs'), extLink(i.lastfm_url, 'Last.fm'),
+  const links = [extLink(i.mb_url, 'MusicBrainz'), extLink(i.discogs_url, 'Discogs'), extLink(i.lastfm_url, 'ListenBrainz'), extLink(i.wiki_url, 'Wikipedia'),
     ...(i.urls || []).slice(0, 3).map(u => { try { return extLink(u, new URL(u).hostname.replace('www.', '')); } catch (e) { return ''; } })].filter(Boolean);
   const bio = i.bio_summary || i.bio;
   el.hidden = !(meta.length || links.length || bio || (DISCO && DISCO.error));
@@ -482,7 +482,7 @@ async function loadDetail(a, token, refresh) {
   const first = QUEUE.findIndex(q => !q.bad);
   if (first >= 0) { playIndex(first); return; }
   // En marcha se salta el disco sin vídeos, pero solo si se ha buscado de verdad: sin clave
-  // o sin cuota saltaría la lista entera, y cada salto consultaría Last.fm y YouTube.
+  // o sin cuota saltaría la lista entera, y cada salto consultaría MusicBrainz y YouTube.
   if (navDir && !d.yt_note && !(d.errors || []).length) { stepAlbum(navDir); return; }
   showNoVideo(d.yt_note || (d.errors || []).find(e => e.startsWith('YouTube')) || 'Sin vídeo disponible');
   openLinkForm();
@@ -533,11 +533,11 @@ function renderExtra(a, d) {
       + (ar.bio || ar.bio_summary ? longText(ar.bio_summary, ar.bio) : '')));
     if (ar.similar && ar.similar.length) parts.push(section('Artistas similares', tagsHtml(ar.similar.map(s => s.name))));
   }
-  const links = [extLink(lf.url, 'Disco en Last.fm'), extLink(ar.url, 'Artista en Last.fm'),
+  const links = [extLink(lf.url, 'Disco en ListenBrainz'), extLink(lf.wiki_url, 'Disco en Wikipedia'), extLink(ar.url, 'Artista en ListenBrainz'),
     extLink(a.links.discogs, 'Discogs'), extLink(a.links.musicbrainz, 'MusicBrainz')].filter(Boolean);
   if (links.length) parts.push(`<div class="d-section" style="gap:5px">${links.join('')}</div>`);
   const errs = (d.errors || []).map(e => `<div class="d-err">⚠ ${esc(e)}</div>`).join('');
-  el.innerHTML = errs + (parts.join('') || '<div class="d-loading">Last.fm no tiene datos de este disco</div>');
+  el.innerHTML = errs + (parts.join('') || '<div class="d-loading">MusicBrainz no tiene datos de este disco</div>');
 }
 
 // ── Cola y enlaces propios ────────────────────────────────────────────────────
@@ -550,7 +550,7 @@ function renderQueue() {
     return `<div class="q-item${i === qi ? ' playing' : ''}${q.bad ? ' bad' : ''}" data-i="${i}" title="${esc(q.url)}">${i === qi ? '▶' : (i + 1) + '.'} ${esc(label)}</div>`;
   }).join('');
   el.innerHTML = `<div id="d-queue-head"><span>Vídeos${QUEUE.length ? ' (' + QUEUE.length + ')' : ''}${own ? ' · enlaces propios' : ''}</span>`
-    + `<button class="q-btn" id="q-refresh" title="Volver a buscar en YouTube (gasta cuota) y a consultar Last.fm">↻</button>`
+    + `<button class="q-btn" id="q-refresh" title="Volver a buscar en YouTube (gasta cuota) y a consultar MusicBrainz y ListenBrainz">↻</button>`
     + `<button class="q-btn" id="q-edit" title="Aportar otro enlace">✎ Otro enlace</button></div>`
     + `<div id="q-list">${items}</div><div id="q-form" hidden>`
     + `<textarea id="q-urls" placeholder="Enlaces de YouTube (vídeo o lista), uno por línea"></textarea>`
@@ -784,13 +784,6 @@ window.addEventListener('charts-job', () => { if (!polling) { floatDismissed = f
 
 // ── Arranque ──────────────────────────────────────────────────────────────────
 installSettingsButton();
-function showKeyHint() {
-  const hint = document.getElementById('key-hint');
-  hint.hidden = !!getSettings().lastfm_key;
-}
-document.getElementById('key-hint-btn').addEventListener('click', openSettings);
-window.addEventListener('charts-settings', showKeyHint);
-showKeyHint();
 loadList();
 api('/api/job').then(s => {
   lastFinished = s.finished;

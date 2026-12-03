@@ -23,7 +23,7 @@ class Throttle {
 const mbRate = new Throttle(1100);       // MusicBrainz: 1 petición/s
 // Discogs: 60 peticiones/min en ventana móvil; si se supera, hay que esperarla casi entera
 const discogsRate = new Throttle(1050, 15000);
-const lastfmRate = new Throttle(200);    // Last.fm: 5 peticiones/s
+const lbRate = new Throttle(250);        // ListenBrainz: holgado, su límite es por IP
 const noRate = new Throttle(0);
 
 export class HttpError extends Error {
@@ -35,7 +35,7 @@ export class HttpError extends Error {
 }
 
 /** JSON de la URL, o excepción si tras los reintentos sigue fallando. */
-async function getJson(url, rate, params = {}) {
+async function getJson(url, rate, params = {}, init = {}) {
   const u = new URL(url);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   let last;
@@ -44,7 +44,7 @@ async function getJson(url, rate, params = {}) {
     await rate.wait();
     let r;
     try {
-      r = await fetch(u, {signal: AbortSignal.timeout(25000)});
+      r = await fetch(u, {...init, signal: AbortSignal.timeout(25000)});
     } catch (e) {
       // Un 429 de Discogs llega sin cabecera CORS: el navegador lo presenta como fallo de red
       last = new Error(`Sin respuesta de ${u.hostname}`);
@@ -63,7 +63,6 @@ async function getJson(url, rate, params = {}) {
 
 const MB = 'https://musicbrainz.org/ws/2';
 const DISCOGS = 'https://api.discogs.com';
-const LASTFM = 'https://ws.audioscrobbler.com/2.0/';
 const YOUTUBE = 'https://www.googleapis.com/youtube/v3';
 
 const mbGet = (path, params) => getJson(`${MB}/${path}`, mbRate, {...params, fmt: 'json'});
@@ -225,41 +224,91 @@ export async function resolveDiscogsTypes(merged, log) {
   }
 }
 
-// ── Last.fm ───────────────────────────────────────────────────────────────────
-export class LastfmError extends Error {}
-/** La clave no sirve: seguir preguntando disco a disco no arreglaría nada. */
-export class LastfmKeyError extends LastfmError {}
+// ── Datos de discos y artistas ────────────────────────────────────────────────
+// Last.fm cerró su API gratuita en diciembre de 2026. Ahora, sin clave:
+// oyentes y escuchas de ListenBrainz, etiquetas y canciones de MusicBrainz, artistas
+// similares de ListenBrainz Labs y textos de Wikipedia (vía Wikidata, en español si hay).
+export class InfoError extends Error {}
 
-/** null si Last.fm no conoce la entidad; LastfmError si es un fallo. */
-async function lfm(params) {
-  const s = getSettings();
-  let data;
-  try {
-    data = await getJson(LASTFM, lastfmRate, {...params, api_key: s.lastfm_key, format: 'json', autocorrect: 1});
-  } catch (e) {
-    if (e instanceof HttpError && e.body?.error) data = e.body;
-    else throw new LastfmError(e.message);
+const LB = 'https://api.listenbrainz.org/1';
+const lbPopularity = async (entity, mbid) => {
+  const body = JSON.stringify({[`${entity === 'artist' ? 'artist' : 'release_group'}_mbids`]: [mbid]});
+  const data = await getJson(`${LB}/popularity/${entity}`, lbRate, {},
+    {method: 'POST', headers: {'Content-Type': 'application/json'}, body}).catch(() => null);
+  const p = (data || [])[0] || {};
+  return {listeners: p.total_user_count ?? null, playcount: p.total_listen_count ?? null};
+};
+
+/** Etiquetas de MusicBrainz: primero los géneros, luego las demás, por votos. */
+const mbTags = x => [...(x.genres || []), ...(x.tags || [])].sort((a, b) => (b.count || 0) - (a.count || 0))
+  .map(t => t.name).filter((t, i, all) => t && all.indexOf(t) === i).slice(0, 8);
+
+async function wikipedia(relations) {
+  const wd = (relations || []).find(x => x.type === 'wikidata');
+  const q = wd && wd.url.resource.split('/').pop();
+  if (!q) return null;
+  const opt = u => getJson(u, noRate).catch(() => null);
+  const d = await opt(`https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks&sitefilter=eswiki|enwiki&format=json&origin=*&ids=${q}`);
+  const links = d?.entities?.[q]?.sitelinks || {};
+  for (const lang of ['es', 'en']) {
+    const t = links[lang + 'wiki']?.title;
+    if (!t) continue;
+    const sum = await opt(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, '_'))}`);
+    if (sum?.extract) return {summary: sum.extract.trim(), url: sum.content_urls?.desktop?.page || null};
   }
-  if (data.error === 6) return null;
-  if (data.error === 10 || data.error === 26) throw new LastfmKeyError('La API key de Last.fm no es válida');
-  if (data.error) throw new LastfmError(data.message || String(data.error));
-  return data;
+  return null;
 }
 
-export const hasLastfm = () => !!getSettings().lastfm_key;
-
-export async function lastfmAlbum(artist, album) {
-  const user = getSettings().lastfm_user;
-  for (const [a, b] of core.albumVariants(artist, album)) {
-    const data = await lfm({method: 'album.getinfo', artist: a, album: b, ...(user ? {username: user} : {})});
-    if (data && data.album) return core.parseLastfmAlbum(data.album);
+const mbSafe = async (path, params) => {
+  try { return await mbGet(path, params); } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return null;
+    throw new InfoError(e.message);
   }
-  return {};
+};
+const quote = s => '"' + s.replace(/["\\]/g, '') + '"';
+
+/** Datos del disco. full: además texto de Wikipedia y canciones (al abrirlo, no en la carga masiva). */
+export async function albumInfo(artist, album, rgid, full = false) {
+  let image = null;
+  if (!rgid) {
+    for (const [a, b] of core.albumVariants(artist, album)) {
+      const hit = (await mbSafe('release-group', {query: `releasegroup:${quote(b)} AND artist:${quote(a)}`, limit: 1}))?.['release-groups']?.[0];
+      if (hit && hit.score >= 90) { rgid = hit.id; break; }
+    }
+    if (!rgid) return {};
+    image = `https://coverartarchive.org/release-group/${rgid}/front-500`;   // la de mb_rgid ya la pone backend
+  }
+  const rg = await mbSafe(`release-group/${rgid}`, {inc: 'genres+tags' + (full ? '+url-rels+releases' : '')});
+  if (!rg) return {};
+  const info = {name: rg.title, url: `https://listenbrainz.org/album/${rgid}`, mbid: rgid, image,
+    ...(await lbPopularity('release-group', rgid)), userplaycount: null, tags: mbTags(rg), tracks: [], full};
+  if (!full) return info;
+  const wiki = await wikipedia(rg.relations);
+  if (wiki) Object.assign(info, {wiki_summary: wiki.summary, wiki: wiki.summary, wiki_url: wiki.url});
+  const rels = (rg.releases || []).filter(x => x.status !== 'Bootleg')
+    .sort((a, b) => (a.status === 'Official' ? 0 : 1) - (b.status === 'Official' ? 0 : 1) || (a.date || '9').localeCompare(b.date || '9'));
+  if (rels.length) {
+    const rel = await mbSafe(`release/${rels[0].id}`, {inc: 'recordings'});
+    info.tracks = (rel?.media || []).flatMap(m => m.tracks || [])
+      .map(t => ({name: t.title, duration: t.length ? Math.round(t.length / 1000) : null, url: null}));
+  }
+  return info;
 }
 
-export async function lastfmArtist(name) {
-  const data = await lfm({method: 'artist.getinfo', artist: name});
-  return data && data.artist ? core.parseLastfmArtist(data.artist) : {};
+export async function artistInfo(name, mbid) {
+  if (!mbid) {
+    const hit = (await mbSafe('artist', {query: `artist:${quote(name)}`, limit: 1}))?.artists?.[0];
+    if (!hit || hit.score < 90) return {};
+    mbid = hit.id;
+  }
+  const a = await mbSafe(`artist/${mbid}`, {inc: 'genres+tags+url-rels'});
+  if (!a) return {};
+  const [pop, wiki, similar] = await Promise.all([lbPopularity('artist', mbid), wikipedia(a.relations),
+    getJson('https://labs.api.listenbrainz.org/similar-artists/json', lbRate, {artist_mbids: mbid,
+      algorithm: 'session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30'}).catch(() => [])]);
+  return {name: a.name, url: `https://listenbrainz.org/artist/${mbid}`, mbid, ...pop, tags: mbTags(a),
+    similar: (similar || []).slice(0, 12).map(x => ({name: x.name, url: `https://listenbrainz.org/artist/${x.artist_mbid}`})),
+    bio_summary: wiki?.summary || null, bio: wiki?.summary || null, wiki_url: wiki?.url || null};
 }
 
 // ── YouTube ───────────────────────────────────────────────────────────────────

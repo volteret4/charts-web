@@ -1,9 +1,6 @@
 // Claves de cada usuario: se quedan en este navegador y solo viajan a la API de cada una.
 const STORAGE_KEY = 'charts-web:settings';
 const FIELDS = [
-  {name: 'lastfm_key', label: 'API key de Last.fm', secret: true, url: 'https://www.last.fm/api/account/create',
-    help: 'Oyentes, escuchas, etiquetas, portadas y biografías. Sin ella solo verás el catálogo.'},
-  {name: 'lastfm_user', label: 'Usuario de Last.fm', help: 'Opcional: añade tus escuchas de cada disco.'},
   {name: 'discogs_token', label: 'Token de Discogs', secret: true, url: 'https://www.discogs.com/settings/developers',
     help: 'Opcional: sin él solo se usa MusicBrainz.'},
   {name: 'youtube_key', label: 'API key de YouTube', secret: true, url: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
