@@ -2,11 +2,15 @@
 
 Escribes el nombre de un sello o de un artista y ves todo lo que ha publicado, con información de MusicBrainz, ListenBrainz y Wikipedia (oyentes, escuchas, etiquetas, canciones, textos y artistas similares, sin clave) y vídeos de YouTube. Funciona solo en el navegador, sin servidor: lo que buscas se guarda en su IndexedDB.
 
+**[Instalación](#instalación)** · **[Uso](#uso)** · [Documentación](https://volteret4.github.io/docs/proyectos/charts-web/)
+
 Es la versión para GitHub Pages de dos servicios con servidor, `charts_sellos` y `charts_artistas`. Aquellos son más rápidos y buscan los vídeos por adelantado con `yt-dlp`.
 
 Forma parte de [tumtumpa](https://volteret4.github.io/tumtumpa-web/). Para instalar las versiones con servidor, [mira su instalación](https://github.com/volteret4/tumtumpa-web#instalación).
 
 ## Uso
+
+**Versión pública:** [sellos](https://volteret4.github.io/charts-web/sellos/) y [artistas](https://volteret4.github.io/charts-web/artistas/). Escribe un nombre y elige la coincidencia correcta.
 
 Pulsa ⚙ y añade tus claves (todas opcionales). Se quedan en este navegador y solo se envían a la API de cada servicio.
 
@@ -18,6 +22,20 @@ Pulsa ⚙ y añade tus claves (todas opcionales). Se quedan en este navegador y 
 Last.fm cerró su API gratuita en diciembre de 2026; desde entonces los datos de cada disco salen de MusicBrainz y ListenBrainz y no hace falta ninguna clave.
 
 La API key de YouTube conviene restringirla en Google Cloud a la API de YouTube Data y a la dirección de esta web.
+
+## Instalación
+
+No hace falta instalar nada: usa la versión pública. Para tener tu propia copia:
+
+```bash
+git clone https://github.com/volteret4/charts-web.git && cd charts-web
+```
+
+```bash
+python3 -m http.server 8000
+```
+
+Se abre en <http://localhost:8000>. También puedes hacer un fork y activar GitHub Pages.
 
 ## Diferencias con la versión con servidor
 
